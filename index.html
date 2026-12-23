@@ -369,6 +369,16 @@ function person(x, base, h, fill, arm) {
   g.lineTo(x + h * .06, s + h * .01); g.quadraticCurveTo(x + h * .21, s + h * .1, x + h * .17, base); g.closePath(); g.fill();
   if (arm) { g.strokeStyle = fill; g.lineWidth = h * .075; g.lineCap = "round"; g.beginPath(); g.moveTo(x + arm[0] * h * .1, s + h * .13); g.lineTo(x + arm[0] * h, base - h + arm[1] * h); g.stroke(); }
 }
+/* Arms: a straight raised arm on a silhouette reads as a salute, whatever it was meant to be.
+   Keep hands below the shoulder (arm[1] above .38), or bend the elbow as here. */
+function waver(x, base, h, fill) {
+  person(x, base, h, fill, [-.27, .62]);
+  const s = base - h * .64, swing = Math.sin(clock * 6) * h * .09;
+  g.strokeStyle = fill; g.lineWidth = h * .075; g.lineCap = g.lineJoin = "round";
+  g.beginPath(); g.moveTo(x + h * .1, s + h * .03); g.lineTo(x + h * .29, s + h * .11); g.lineTo(x + h * .31 + swing, s - h * .17); g.stroke();
+  disc(x + h * .31 + swing * 1.15, s - h * .2, h * .055, fill);
+  const lx = x - h * .27, ly = base - h * .38; box(lx - .6, ly, 1.2, 6, fill); g.fillStyle = "#ffd48a"; g.beginPath(); g.roundRect(lx - 4, ly + 6, 8, 11, 2); g.fill(); glow(lx, ly + 11, 34, .5);
+}
 function field(n) {
   const late = clamp(n * 2, 0, 1), p = .68;
   ridge(p, 492, 12, 9.1, rgb([206, 190, 210], [122, 146, 188], late));
@@ -401,7 +411,7 @@ function station(k) {
      person(px, 546, 50 + hash(k * 9 + i, 52) * 12, "#181d33");
     if (hash(k * 9 + i, 53) > .5) { box(px + 13, 530, 16, 16, "#7b3037"); box(px + 20, 530, 2.5, 16, "#e4c27c"); }
   }
-  if (last) person(x + 140, 546, 62, "#181d33", [.36, -.02 + Math.sin(clock * 5) * .07]);
+  if (last) waver(x + 140, 546, 62, "#181d33");
 }
 /* ---------- One thing on each stretch ---------- */
 const ahead = id => { const s = SIGHTS.find(s => s.id === id); return cam - s.cam; }; // below 0 = still to come
@@ -416,7 +426,7 @@ function lake(n) {
   g.restore();
   for (let i = 0; i < 4; i++) { // skaters
     const a = clock * (.32 + i * .05) + i * 1.7, sx = x - 280 + i * 175 + Math.cos(a) * 95, sy = 518 + Math.sin(a) * 11, lean = -Math.sin(a) * .2;
-    g.save(); g.translate(sx, sy); g.rotate(lean); person(0, 0, 25 + i % 3 * 4, "#1d2140", [Math.sin(a) > 0 ? -.4 : .4, .42]); if (i === 2) person(11, 0, 19, "#1d2140"); g.restore();
+    g.save(); g.translate(sx, sy); g.rotate(lean); person(0, 0, 25 + i % 3 * 4, "#1d2140", [Math.sin(a) > 0 ? -.34 : .34, .58]); if (i === 2) person(11, 0, 19, "#1d2140"); g.restore();
   }
 }
 function deer(n) {
@@ -525,17 +535,17 @@ const ROOMS = {
   cook() { lampShade(98); person(62, 112, 74, INK, [.36, .42 + sway() * .02]); box(84, 80, 58, 32, INK2); box(92, 66, 30, 14, INK); box(88, 65, 38, 2.5, INK); steam(107, 62); },
   two() { lampShade(75); person(34 + sway(.5), 112, 66, INK, [.3, .46]); person(116 - sway(.5, 1), 112, 62, INK, [-.3, .47]); table(44, 62, 80); box(68, 70, 5, 10, INK); box(80, 74, 7, 6, INK); },
   party() { lampShade(75); [18, 44, 70, 98, 126].forEach((x, i) => person(x, 104, 56 + hash(i, 70) * 15 + sway(1, i * 2) * 1.2, i % 2 ? INK : INK2)); box(6, 84, 138, 5, INK); box(6, 89, 138, 23, "#fbe7c4"); [30, 58, 84, 112].forEach(x => box(x, 76, 5, 8, INK)); },
-  child() { lampShade(110); person(98, 112, 78, INK2, [-.28, .4]); person(56, 112, 42 + Math.abs(sway(2)) * 2, INK, [.34, .16 + sway(2) * .05]); box(18, 98, 18, 14, INK2); box(25, 98, 3, 14, "#ffe6b0"); },
+  child() { lampShade(110); person(98, 112, 78, INK2, [-.28, .56]); person(56, 112, 42 + Math.abs(sway(2)) * 2, INK, [.34, .5]); box(18, 98, 18, 14, INK2); box(25, 98, 3, 14, "#ffe6b0"); },
   tree() { const x = 92; poly([[x, 14], [x + 20, 48], [x - 18, 48]], "#4d3a1c"); poly([[x + 1, 34], [x + 29, 74], [x - 27, 74]], "#4d3a1c"); poly([[x + 2, 58], [x + 37, 102], [x - 34, 102]], "#4d3a1c"); box(x - 3, 102, 7, 10, INK);
     for (let i = 0; i < 15; i++) { const v = hash(i, 71), y = 34 + v * 62; disc(x + (hash(i, 72) - .5) * (y - 14) * .66, y, 2, `rgba(255,${i % 3 ? 240 : 130},${i % 3 ? 190 : 90},${.6 + .4 * sway(1.6, i * 2)})`); }
-    disc(x, 13, 4, "#fff2c0"); glow(x, 13, 22, .7, "255,250,210"); person(34, 112, 70, INK, [.36, .12]); },
+    disc(x, 13, 4, "#fff2c0"); glow(x, 13, 22, .7, "255,250,210"); person(32, 112, 70, INK, [.32, .5]); box(53.6, 77, 1, 8, INK); disc(54, 89, 5, "#a8322c"); disc(52.5, 87.5, 1.3, "#ffd9b8"); },
   cat() { const x = 74; g.strokeStyle = INK; g.lineWidth = 6; g.lineCap = "round"; g.beginPath(); g.moveTo(x + 20, 104); g.quadraticCurveTo(x + 46, 106, x + 42 + sway() * 7, 84); g.stroke();
     g.fillStyle = INK; g.beginPath(); g.ellipse(x, 88, 21, 26, 0, 0, 7); g.fill(); disc(x - 3, 56, 15, INK); poly([[x - 17, 52], [x - 15, 33], [x - 4, 44]], INK); poly([[x + 11, 52], [x + 9, 33], [x - 2, 44]], INK);
     if (Math.sin(clock * .9) > -.95) { disc(x - 9, 55, 2, "#ffe7a3"); disc(x + 3, 55, 2, "#ffe7a3"); } },
   read() { glow(40, 40, 60, .6, "255,246,205"); box(38, 40, 3, 72, INK2); poly([[30, 26], [49, 26], [57, 43], [22, 43]], INK2); person(92, 104, 60, INK, [-.26, .5]); g.fillStyle = INK2; g.beginPath(); g.roundRect(94, 62, 32, 50, 9); g.fill(); box(74, 92, 50, 20, INK2); poly([[66, 66], [77, 71], [77, 82], [66, 77]], "#fff3d6"); poly([[88, 66], [77, 71], [77, 82], [88, 77]], "#fbe3b8"); },
   work() { glow(104, 52, 50, .8, "255,248,214"); person(56, 112, 72, INK, [.34, .47 + sway(2.4) * .025]); table(66, 72, 82); g.strokeStyle = INK; g.lineWidth = 2.5; g.beginPath(); g.moveTo(126, 82); g.lineTo(130, 58); g.lineTo(114, 46); g.stroke(); poly([[118, 40], [108, 45], [101, 56], [116, 54]], INK); box(88, 72, 20, 10, INK2); },
   piano() { lampShade(48); box(92, 52, 46, 60, INK2); box(80, 78, 16, 5, "#fff0cf"); box(80, 83, 16, 5, INK); person(56 + sway(.8) * 1.6, 102, 62, INK, [.36, .45 + sway(3) * .03]); box(42, 94, 28, 4, INK); box(46, 98, 3, 14, INK); box(63, 98, 3, 14, INK); poly([[98, 40], [116, 40], [114, 53], [100, 53]], "#fff3d8"); },
-  dance() { lampShade(75); const a = sway(1.1) * .1; g.save(); g.translate(75, 112); g.rotate(a); person(-13, 0, 74, INK, [.38, .22]); person(15, 0, 68, INK2, [-.3, .34]); g.restore(); },
+  dance() { lampShade(75); const a = sway(1.1) * .1; g.save(); g.translate(75, 112); g.rotate(a); person(-13, 0, 74, INK, [.3, .46]); person(15, 0, 68, INK2, [-.3, .48]); g.restore(); },
   tv() { box(44, 24, 62, 38, INK); box(47, 27, 56, 32, `rgba(${190 + sway(3) * 20 | 0},215,235,1)`); glow(75, 44, 70, .5, "190,215,240"); [40, 66, 80, 106].forEach((x, i) => disc(x, 84 + (i % 2) * 6, 9, INK)); g.fillStyle = INK2; g.beginPath(); g.roundRect(20, 90, 110, 26, 10); g.fill(); },
   sleep() { glow(24, 58, 48, .7, "255,246,205"); poly([[17, 48], [31, 48], [37, 62], [11, 62]], INK2); box(23, 62, 3, 18, INK2); box(12, 80, 26, 32, INK2); disc(58, 80, 9, INK); box(44, 88, 100, 24, INK); g.fillStyle = "#f3d3a0"; g.beginPath(); g.moveTo(64, 92); g.quadraticCurveTo(92, 66 - sway(.8) * 2, 144, 84); g.lineTo(144, 104); g.lineTo(64, 104); g.fill(); box(140, 62, 5, 50, INK); poly([[74, 80], [85, 74 - sway(.8) * 1.5], [96, 78]], "#fff8e6"); },
   empty() { lampShade(75); box(96, 78, 30, 4, INK); box(97, 82, 3, 30, INK); box(122, 46, 4, 66, INK); box(24, 38, 34, 74, INK2); disc(52, 78, 2, "#ffe7a3"); g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.moveTo(66, 46); g.lineTo(76, 46); g.stroke(); poly([[70, 46], [81, 94], [64, 94]], INK); }
