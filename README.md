@@ -6,7 +6,7 @@ A six-minute night train through the snow. Tap a lit window to see who's home.
 
 ![A snowy village at night seen from a train window, with a cat in one of the lit windows](preview.png)
 
-- Around fifty small stories. A few continue later in the night if you saw how they began.
+- Around fifty small stories. A few find an echo further down the line, if you saw the first half.
 - Something of its own to see on every stretch of the line.
 - Breathe on the glass and draw in it.
 - Optional train sounds, made by the page itself.
