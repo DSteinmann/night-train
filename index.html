@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>The 17:12 to Daheim</title>
-<meta name="claude:search" content="An ambient night train ride through a snowy, hand-drawn landscape. You look out of a compartment window, tap lit houses to peek at small scenes and one-line stories, breathe on the glass and draw in it, and ride seven stops to the end of the line. In English and German. Calm interactive canvas toy, winter and Christmas mood, optional train sounds.">
+<meta name="claude:search" content="An ambient night train ride through a snowy, hand-drawn landscape. You look out of a compartment window, tap lit houses to peek at small scenes and one-line stories, breathe on the glass and draw in it, and ride seven stops home. In English and German. Calm interactive canvas toy, winter and Christmas mood, optional train sounds.">
 <meta name="description" content="A six-minute night train through the snow. Tap a lit window to see who’s home.">
 <meta property="og:title" content="The 17:12 to Daheim">
 <meta property="og:description" content="A six-minute night train through the snow. Tap a lit window to see who’s home.">
@@ -145,7 +145,7 @@ const GERMAN = [
   "Reste, direkt aus der Pfanne, im Stehen. Vollkommen glücklich.",
   "Vor einer Stunde haben sie sich verabschiedet. Sie stehen immer noch im Flur und tun es.",
   "Ein Baby ist hellwach und begeistert davon. Sein Vater ist eines von beidem.",
-  "Ein Kind zählt die Wagen. Deiner war Nummer fünf."
+  "Ein Kind zeigt seinem Teddy den Zug. Der Teddy hat Fragen."
 ];
 const STORIES = [
   ["cook", "e", "Someone is grating the potatoes by hand, because the machine does it wrong."],
@@ -199,7 +199,7 @@ const STORIES = [
   ["cook", "l", "Leftovers, straight from the pot, standing up. Perfectly happy."],
   ["party", "l", "They said goodbye an hour ago. They are still in the hallway, saying it."],
   ["child", "l", "A baby is wide awake and delighted about it. Its father is one of those things."],
-  ["child", "a", "A child is counting the carriages. Yours was number five."]
+  ["child", "a", "A child is showing the train to a teddy bear. The bear has questions."]
 ].map(([scene, when, en, key, after], i) => ({ id: i, scene, when, en, de: GERMAN[i], key, after }));
 
 /* ---------- Everything else the page says ---------- */
@@ -209,14 +209,14 @@ const TEXT = {
     look: "Look in a window", breathe: "Breathe on the glass", pause: "Pause the train", go: "Start the train", again: "Ride again",
     on: "Turn sound on", off: "Turn sound off", mute: "Sound isn’t available here", other: "Deutsch", at: "At", next: "Next stop:", jump: "Go to",
     stop: n => `${n}. A short stop.`, none: "No lights just here. There’ll be some around the next bend.", fog: "The glass has misted over. Draw something in it.",
-    end: n => n === 0 ? "Daheim. This is as far as the line goes. Somebody is waving, and it’s at you." : `Daheim. This is as far as the line goes. You looked in on ${n === 1 ? "one window" : n + " windows"} along the way. Now somebody is waving, and it’s at you.`
+    end: n => n === 0 ? "Daheim. There you are. Somebody is waving, and it’s at you." : `Daheim. There you are. You looked in on ${n === 1 ? "one window" : n + " windows"} along the way. Now somebody is waving, and it’s at you.`
   },
   de: {
     title: "Der 17:12 nach Daheim", hello: "Der 17:12 nach Daheim, mit Halt an allen kleinen Orten. Tippe auf ein helles Fenster und schau, wer da ist.",
     look: "In ein Fenster schauen", breathe: "Ans Fenster hauchen", pause: "Zug anhalten", go: "Weiterfahren", again: "Noch einmal fahren",
     on: "Ton einschalten", off: "Ton ausschalten", mute: "Ton geht hier leider nicht", other: "English", at: "Halt in", next: "Nächster Halt:", jump: "Fahre nach",
     stop: n => `${n}. Ein kurzer Halt.`, none: "Hier brennt gerade kein Licht. Nach der nächsten Kurve wieder.", fog: "Die Scheibe ist beschlagen. Zeichne etwas hinein.",
-    end: n => n === 0 ? "Daheim. Weiter fährt der Zug nicht. Jemand winkt, und zwar dir." : `Daheim. Weiter fährt der Zug nicht. Unterwegs hast du in ${n === 1 ? "ein Fenster" : n + " Fenster"} geschaut. Jetzt winkt jemand, und zwar dir.`
+    end: n => n === 0 ? "Daheim. Da bist du ja. Jemand winkt, und zwar dir." : `Daheim. Da bist du ja. Unterwegs hast du in ${n === 1 ? "ein Fenster" : n + " Fenster"} geschaut. Jetzt winkt jemand, und zwar dir.`
   }
 };
 /* One thing to see on each stretch of line. at: where the train is when it is straight ahead. */
@@ -475,10 +475,10 @@ function otherTrain() {
   box(0, 560, VW, 60, "rgba(255,205,130,.12)");
   lights = lights.filter(l => l.x < x0 || l.x > x0 + len);
 }
-function traveller(x, y) { // whoever is riding: a coat, a scarf, a woollen hat
+function traveller(x, y) { // whoever is riding: a coat, a scarf, a woollen hat, and a face the colour of the glass, so it can be anyone
   const at = (fill, draw) => { g.fillStyle = fill; g.beginPath(); draw(); g.closePath(); g.fill(); };
   at("rgba(112,124,164,.5)", () => { g.moveTo(x - 132, 640); g.bezierCurveTo(x - 132, 470, x - 104, 432, x - 34, 412); g.lineTo(x + 34, 412); g.bezierCurveTo(x + 104, 432, x + 132, 470, x + 132, 640); });
-  at("rgba(236,186,148,.55)", () => g.ellipse(x, y + 92, 45, 58, 0, 0, 7));
+  at("rgba(146,172,212,.42)", () => g.ellipse(x, y + 92, 45, 58, 0, 0, 7));
   at("rgba(178,66,56,.62)", () => { g.moveTo(x - 47, y + 82); g.bezierCurveTo(x - 54, y + 4, x + 54, y + 4, x + 47, y + 82); g.quadraticCurveTo(x, y + 64, x - 47, y + 82); });
   at("rgba(238,222,200,.6)", () => g.roundRect(x - 52, y + 66, 104, 19, 9)); disc(x, y + 14, 15, "rgba(238,222,200,.6)");
   at("rgba(224,178,96,.6)", () => { g.moveTo(x - 52, 396); g.quadraticCurveTo(x, 428, x + 52, 396); g.lineTo(x + 60, 432); g.quadraticCurveTo(x, 470, x - 60, 432); });
