@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The 17:12 to Daheim</title>
+<meta name="claude:search" content="An ambient night train ride through a snowy, hand-drawn landscape. You look out of a compartment window, tap lit houses to peek at small scenes and one-line stories, breathe on the glass and draw in it, and ride seven stops to the end of the line. In English and German. Calm interactive canvas toy, winter and Christmas mood, optional train sounds.">
+<meta name="description" content="A six-minute night train through the snow. Tap a lit window to see who’s home.">
+<meta property="og:title" content="The 17:12 to Daheim">
+<meta property="og:description" content="A six-minute night train through the snow. Tap a lit window to see who’s home.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://dsteinmann.github.io/night-train/">
+<meta property="og:image" content="https://dsteinmann.github.io/night-train/preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* Layout: one compartment window filling the upper part, the panelled wall below it carries the words. */
+:root {
+  --walnut: #2b1c1a;
+  --walnut-lit: #3d2924;
+  --brass: #d0a762;
+  --lamp: #ffc670;
+  --linen: #f1e4d3;
+  --linen-dim: #b9a392;
+  --sign: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --story: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex; flex-direction: column; gap: 14px; padding: 16px;
+  background: linear-gradient(var(--walnut-lit), var(--walnut) 70%);
+  color: var(--linen); font: 400 15px/1.45 var(--sign);
+}
+.window {
+  position: relative; flex: 1 1 auto; min-height: 240px; overflow: hidden;
+  border-radius: 30px; border: 3px solid var(--brass);
+  box-shadow: 0 0 0 9px #1d1211, 0 0 0 10px #59402f;
+}
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: pointer; touch-action: manipulation; }
+.wall { flex: none; padding: 8px 8px 0; display: grid; gap: 12px; }
+.words { min-height: 2.8em; font: 400 clamp(19px, 2.3vw, 27px)/1.35 var(--story); max-width: 46em; margin: 0; text-wrap: pretty; }
+.words.story { font-style: italic; }
+.foot { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; }
+.status { margin: 0; font-variant-numeric: tabular-nums; }
+.status b { font-weight: 600; color: var(--lamp); }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.controls button { border: 1px solid #7d5f45; border-radius: 6px; padding: 7px 13px; }
+.controls button:hover { border-color: var(--brass); }
+button:focus-visible { outline: 2px solid var(--lamp); outline-offset: 3px; }
+.line { list-style: none; margin: 0; padding: 0; display: flex; justify-content: space-between; position: relative; }
+.line::before, .line::after { content: ""; position: absolute; left: 0; top: 11px; height: 2px; }
+.line::before { right: 0; background: #6a4d3b; }
+.line::after { width: calc(var(--p, 0) * 100%); background: var(--brass); }
+.line button { position: relative; z-index: 1; padding: 6px 0 0; min-width: 24px; display: grid; justify-items: center; gap: 4px; color: var(--linen-dim); font-size: 14px; }
+.line li:first-child button { justify-items: start; }
+.line li:last-child button { justify-items: end; }
+.line button::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--walnut); border: 2px solid #8d6d53; }
+.line .past button::before { background: var(--brass); border-color: var(--brass); }
+.line .here button { color: var(--linen); }
+.line .here button::before { background: var(--lamp); border-color: var(--lamp); }
+@media (max-width: 720px) {
+  body { padding: 14px 16px; }
+  .line span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .words { min-height: 5.5em; }
+}
+@media (max-height: 520px) { .words { min-height: 2.8em; font-size: 18px; } }
+</style>
+</head>
+<body>
+<div class="window"><canvas id="view" role="img" aria-label="A snowy landscape at night passing outside a train window, with lit houses"></canvas></div>
+<main class="wall">
+  <p class="words" id="words" aria-live="polite">The 17:12 to Daheim, calling at all the small places. Tap any lit window to see who’s home.</p>
+  <ol class="line" id="line"></ol>
+  <div class="foot">
+    <p class="status" id="status"></p>
+    <div class="controls">
+      <button id="look" type="button">Look in a window</button>
+      <button id="breathe" type="button">Breathe on the glass</button>
+      <button id="ride" type="button">Pause the train</button>
+      <button id="sound" type="button">Turn sound on</button>
+      <button id="lang" type="button" lang="de">Deutsch</button>
+    </div>
+  </div>
+</main>
+<script>
+"use strict";
+/* ---------- The line ---------- */
+const STOPS = ["Abendsee", "Oberlicht", "Stillwangen", "Halbwegs", "Unterschnee", "Fastda", "Daheim"];
+const LEG = 9500, END = LEG * (STOPS.length - 1), TOP_SPEED = 230, BRAKE = 28, DWELL = 11;
+
+/* ---------- Who is home ----------
+   when: "e" evening, "l" late, "a" any. after: only once that story has been seen. */
+/* The same stories in German (Swiss spelling), in the same order. */
+const GERMAN = [
+  "Jemand reibt die Kartoffeln von Hand, weil die Maschine es falsch macht.",
+  "Im Rezept steht vierzig Minuten. Das steht da schon seit zwei Stunden.",
+  "Suppe. Die Sorte, für die es kein Rezept gibt, nur einen Anruf.",
+  "Sie falten zusammen ein Leintuch. Keiner von beiden hat das System je erklärt.",
+  "Sie suchen die gute Schere. Die gute Schere liegt auf dem Tisch.",
+  "Die gute Schere ist gefunden. Sie wurde an einen sicheren Ort gelegt.",
+  "Ein Junge packt ein Geschenk für den Hund ein. Der Hund hilft.",
+  "Hier wird ein Schneemann geplant, drinnen, mit Zeichnungen.",
+  "Ein Mädchen soll ins Bett. Es hat Verhandlungen aufgenommen.",
+  "Die Verhandlungen sind beendet. Papa schläft. Das Mädchen liest.",
+  "Der Baum steht ein wenig schief. Alle sind sich einig, nichts zu sagen.",
+  "Drei Leute haben die Lichterkette entwirrt. Zwei davon reden noch miteinander.",
+  "Der Stern kommt zuletzt. Wer letztes Jahr am kleinsten war, darf.",
+  "Echte Kerzen am Baum, ein voller Eimer Wasser und dazwischen ein Mann.",
+  "Neun Leute, sechs Stühle, ein Klavierhocker und eine umgedrehte Kiste.",
+  "Es ist für eine Person mehr gedeckt, als kommt. Das ist immer so.",
+  "Dritte Stunde Jassen. Die Grossmutter schummelt, und alle sind stolz auf sie.",
+  "Eine Katze schaut dem Zug nach. Das macht sie jeden Abend, und zum Fahrplan hat sie eine Meinung.",
+  "Die Katze ist in der Schachtel. Das Geschenk nicht.",
+  "Die Katze hat jetzt das ganze Sofa. Das war von Anfang an der Plan.",
+  "Sie ist auf der letzten Seite und liest sie sehr langsam.",
+  "Er schreibt jemandem, dem er seit elf Jahren nicht geschrieben hat. Bis jetzt steht da «Lieber».",
+  "Der Brief ist inzwischen vier Seiten lang. Er schaut nicht mehr auf.",
+  "Nur noch ein Kapitel, hat sie gesagt, vor zwei Kapiteln.",
+  "Er liest alte Briefe. Er kann sie auswendig. Er mag einfach die Handschrift.",
+  "Er repariert ein Radio, das niemand hört. Darum geht es ihm auch nicht.",
+  "Das Radio läuft. Es spielt etwas Langsames, und er ist seine Frau wecken gegangen.",
+  "Sie hängt ein Regal auf. Das Regal liegt vorn.",
+  "Ein Schreibtisch, eine Lampe, ein blinkender Cursor. Gerade hat jemand gesagt: Mach, was du willst.",
+  "Er baut sehr leise ein Velo zusammen. Die Anleitung liegt verkehrt herum.",
+  "Ein Bäcker, schon wach. Sein Morgen hat um zehn angefangen.",
+  "Sie näht einen Knopf an einen Mantel, der morgen früh gut aussehen muss.",
+  "Jemand übt immer dieselben vier Takte. Der vierte stimmt fast.",
+  "Dasselbe Klavier, ganz leise. Takt vier. Jetzt hat sie ihn.",
+  "Zwei Leute, ein Klavier und Uneinigkeit darüber, wer die linke Hand ist.",
+  "Ein Film, den alle kennen. Den guten Satz sagen sie gemeinsam, eine Sekunde zu früh.",
+  "Im Fernsehen schneit es auf ein Dorf. Hinausgeschaut hat niemand.",
+  "Sie tanzen in der Küche, schlecht, im Licht des offenen Kühlschranks.",
+  "Einer bringt dem anderen Walzer bei. Wer wem, ist nicht klar.",
+  "Eingeschlafen, die Lampe an, das Buch auf der Brust. Genau wie geplant.",
+  "Vier in einem Bett für zwei. Das Kleinste hat am meisten Platz.",
+  "Niemand im Zimmer. Das Licht brennt für jemanden, der in diesem Zug sitzt.",
+  "Das Licht im Flur. Die Kinder sagen, es sei für die Katze.",
+  "Alle sind schon oben. Die Lampe bleibt an. Das ist die Regel, und niemand weiss mehr, von wem.",
+  "Der Abwasch ist gemacht. Für diesen Teil des Abends sind sie aufgeblieben.",
+  "Zwei Brüder und eine Flasche aus dem Keller des Vaters. Sie sind bei den Geschichten, in denen sie sich einig sind.",
+  "Sie reden nicht miteinander. Auf die gute Art.",
+  "Eine Pflegefachfrau, gerade heimgekommen, beim Frühstück am falschen Ende des Tages.",
+  "Reste, direkt aus der Pfanne, im Stehen. Vollkommen glücklich.",
+  "Vor einer Stunde haben sie sich verabschiedet. Sie stehen immer noch im Flur und tun es.",
+  "Ein Baby ist hellwach und begeistert davon. Sein Vater ist eines von beidem.",
+  "Ein Kind zählt die Wagen. Deiner war Nummer fünf."
+];
+const STORIES = [
+  ["cook", "e", "Someone is grating the potatoes by hand, because the machine does it wrong."],
+  ["cook", "e", "The recipe says forty minutes. It has been saying that for two hours."],
+  ["cook", "a", "Soup. The kind that has no recipe, only a phone call."],
+  ["two", "e", "They are folding a bedsheet together. Neither has ever explained the system."],
+  ["two", "e", "They are looking for the good scissors. The good scissors are on the table.", "scissors"],
+  ["work", "l", "The good scissors have been found. They have been put somewhere safe.", null, "scissors"],
+  ["child", "e", "A boy is wrapping a present for the dog. The dog is helping."],
+  ["child", "e", "A snowman is being planned indoors, with drawings."],
+  ["child", "e", "A girl has been told it’s bedtime. She has opened negotiations.", "bed"],
+  ["child", "l", "The negotiations have ended. The parent is asleep. The girl is reading.", null, "bed"],
+  ["tree", "e", "The tree is slightly crooked. Everyone has agreed not to mention it."],
+  ["tree", "e", "It took three people to untangle the lights. Two of them are still speaking."],
+  ["tree", "e", "The star goes on last. Whoever was shortest last year gets to do it."],
+  ["tree", "a", "Real candles on the tree, a full bucket of water, and a man standing between them."],
+  ["party", "e", "Nine people, six chairs, one piano stool and an upturned crate."],
+  ["party", "e", "The table is set for one more than are coming. It always is."],
+  ["party", "a", "Third hour of cards. The grandmother is cheating and everyone is proud of her."],
+  ["cat", "a", "A cat is watching the train. It does this every evening and has views on the timetable."],
+  ["cat", "e", "The cat is in the box. The present is not."],
+  ["cat", "l", "The cat has the whole sofa now. This was the plan all along."],
+  ["read", "a", "She’s on the last page, and reading it very slowly."],
+  ["read", "e", "He is writing to someone he hasn’t written to in eleven years. So far it says Dear.", "letter"],
+  ["read", "l", "The letter goes on for four pages now. He has stopped looking up.", null, "letter"],
+  ["read", "l", "One more chapter, she said, two chapters ago."],
+  ["read", "l", "He’s reading old letters. He knows them by heart. He just likes the handwriting."],
+  ["work", "e", "He’s fixing a radio nobody listens to. That isn’t why he’s fixing it.", "radio"],
+  ["dance", "l", "The radio works. It’s playing something slow, and he has gone to wake his wife.", null, "radio"],
+  ["work", "e", "She is putting up a shelf. The shelf is winning."],
+  ["work", "a", "A desk, a lamp, a blinking cursor. Somebody has just told it to make whatever it likes."],
+  ["work", "l", "He’s building a bicycle very quietly, with the instructions upside down."],
+  ["work", "l", "A baker, already up. His tomorrow started at ten."],
+  ["work", "l", "She’s sewing a button onto a coat that has to look right by morning."],
+  ["piano", "e", "Someone is practising the same four bars. The fourth is nearly right.", "piano"],
+  ["piano", "l", "The same piano, very quietly. Bar four. She’s got it.", null, "piano"],
+  ["piano", "a", "Two people, one piano, and a disagreement about who is the left hand."],
+  ["tv", "a", "A film they’ve all seen. They say the good line together, a second early."],
+  ["tv", "l", "On the television, snow is falling on a village. Nobody has looked outside."],
+  ["dance", "e", "They’re dancing in the kitchen, badly, by the light of the open fridge."],
+  ["dance", "l", "One of them is teaching the other to waltz. It isn’t clear which."],
+  ["sleep", "l", "Asleep with the lamp on and the book on his chest, exactly as intended."],
+  ["sleep", "l", "Four in a bed made for two. The smallest has most of it."],
+  ["empty", "e", "Nobody in the room. The light was left on for someone who’s on this train."],
+  ["empty", "l", "The hall light. The children say it’s for the cat."],
+  ["empty", "l", "Everyone has gone up. The lamp stays on. It’s a rule, and nobody remembers whose."],
+  ["two", "l", "The dishes are done. This is the part of the evening they stayed up for."],
+  ["two", "l", "Two brothers and a bottle from their father’s cellar. They’ve reached the stories they agree on."],
+  ["two", "a", "They are not talking, in the good way."],
+  ["cook", "l", "A nurse, just home, having breakfast at the wrong end of the day."],
+  ["cook", "l", "Leftovers, straight from the pot, standing up. Perfectly happy."],
+  ["party", "l", "They said goodbye an hour ago. They are still in the hallway, saying it."],
+  ["child", "l", "A baby is wide awake and delighted about it. Its father is one of those things."],
+  ["child", "a", "A child is counting the carriages. Yours was number five."]
+].map(([scene, when, en, key, after], i) => ({ id: i, scene, when, en, de: GERMAN[i], key, after }));
+
+/* ---------- Everything else the page says ---------- */
+const TEXT = {
+  en: {
+    title: "The 17:12 to Daheim", hello: "The 17:12 to Daheim, calling at all the small places. Tap any lit window to see who’s home.",
+    look: "Look in a window", breathe: "Breathe on the glass", pause: "Pause the train", go: "Start the train", again: "Ride again",
+    on: "Turn sound on", off: "Turn sound off", mute: "Sound isn’t available here", other: "Deutsch", at: "At", next: "Next stop:", jump: "Go to",
+    stop: n => `${n}. A short stop.`, none: "No lights just here. There’ll be some around the next bend.", fog: "The glass has misted over. Draw something in it.",
+    end: n => n === 0 ? "Daheim. This is as far as the line goes. Somebody is waving, and it’s at you." : `Daheim. This is as far as the line goes. You looked in on ${n === 1 ? "one window" : n + " windows"} along the way. Now somebody is waving, and it’s at you.`
+  },
+  de: {
+    title: "Der 17:12 nach Daheim", hello: "Der 17:12 nach Daheim, mit Halt an allen kleinen Orten. Tippe auf ein helles Fenster und schau, wer da ist.",
+    look: "In ein Fenster schauen", breathe: "Ans Fenster hauchen", pause: "Zug anhalten", go: "Weiterfahren", again: "Noch einmal fahren",
+    on: "Ton einschalten", off: "Ton ausschalten", mute: "Ton geht hier leider nicht", other: "English", at: "Halt in", next: "Nächster Halt:", jump: "Fahre nach",
+    stop: n => `${n}. Ein kurzer Halt.`, none: "Hier brennt gerade kein Licht. Nach der nächsten Kurve wieder.", fog: "Die Scheibe ist beschlagen. Zeichne etwas hinein.",
+    end: n => n === 0 ? "Daheim. Weiter fährt der Zug nicht. Jemand winkt, und zwar dir." : `Daheim. Weiter fährt der Zug nicht. Unterwegs hast du in ${n === 1 ? "ein Fenster" : n + " Fenster"} geschaut. Jetzt winkt jemand, und zwar dir.`
+  }
+};
+/* One thing to see on each stretch of line. at: where the train is when it is straight ahead. */
+const SIGHTS = [
+  { id: "lake", at: .4, en: "The lake the last stop is named after. It’s been frozen since Tuesday.", de: "Der See, nach dem der letzte Halt benannt ist. Seit Dienstag zugefroren." },
+  { id: "deer", at: 1.45, en: "Four deer at the edge of the field. One of them has noticed you.", de: "Vier Rehe am Feldrand. Eines hat dich bemerkt." },
+  { id: "tunnel", at: 2.5, en: "A tunnel. For a moment, the window shows only the person looking out of it.", de: "Ein Tunnel. Einen Moment lang zeigt das Fenster nur, wer hinausschaut." },
+  { id: "train", at: 3.5, en: "The last train the other way. Everyone on it is on their way somewhere, too.", de: "Der letzte Zug in die andere Richtung. Auch dort sind alle irgendwohin unterwegs." },
+  { id: "fox", at: 4.5, en: "A fox, keeping pace. It isn’t going anywhere. It just likes to win.", de: "Ein Fuchs, der mithält. Er muss nirgends hin. Er gewinnt nur gern." },
+  { id: "star", at: 5.5, en: "A shooting star. You don’t have to tell anyone what you wished for.", de: "Eine Sternschnuppe. Du musst niemandem sagen, was du dir gewünscht hast." }
+].map(s => ({ ...s, cam: s.at * LEG }));
+
+/* ---------- Small tools ---------- */
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const mix = (a, b, t) => a + (b - a) * t;
+const rgb = (a, b, t, alpha = 1) => `rgba(${a.map((v, i) => Math.round(mix(v, b[i], t))).join(",")},${alpha})`;
+function hash(n, salt) {
+  let h = Math.imul(n | 0, 374761393) ^ Math.imul(salt | 0, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+const roll = (x, s) => Math.sin(x * .0047 + s) * .5 + Math.sin(x * .0113 + s * 2.3) * .3 + Math.sin(x * .029 + s * 5.1) * .2;
+const $ = id => document.getElementById(id);
+
+/* ---------- State ---------- */
+let lang = "en";
+try { lang = localStorage.getItem("night-train-lang") || ((navigator.language || "").startsWith("de") ? "de" : "en"); } catch {}
+const T = () => TEXT[lang];
+let said = () => T().hello, isStory = false, quietUntil = 0;
+const canvas = $("view"), g = canvas.getContext("2d");
+let W = 0, H = 0, U = 1, VW = 0;
+const VH = 620;
+let cam = 0, speed = 0, stop = 0, dwell = DWELL, riding = true, arrived = false, clock = 0;
+let seen = [], told = {}, peek = null, lights = [];
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+if (still) riding = false;
+const night = () => clamp(cam / END, 0, 1);
+const nearStop = c => Math.abs(c - Math.round(c / LEG) * LEG);
+
+/* ---------- Drawing the outside ---------- */
+const poly = (pts, fill) => { g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fillStyle = fill; g.fill(); };
+const box = (x, y, w, h, fill) => { g.fillStyle = fill; g.fillRect(x, y, w, h); };
+const disc = (x, y, r, fill) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = fill; g.fill(); };
+const glow = (x, y, r, a, c = "255,190,100") => {
+  const q = g.createRadialGradient(x, y, 0, x, y, r);
+  q.addColorStop(0, `rgba(${c},${a})`); q.addColorStop(1, `rgba(${c},0)`);
+  g.fillStyle = q; g.fillRect(x - r, y - r, r * 2, r * 2);
+};
+/* Layer helpers: a layer with depth p moves p units for each unit the train moves. */
+const toX = (wx, p) => wx - cam * p + VW / 2;
+function eachSlot(p, gap, margin, fn) {
+  const a = Math.floor((cam * p - VW / 2 - margin) / gap), b = Math.ceil((cam * p + VW / 2 + margin) / gap);
+  for (let i = a; i <= b; i++) fn(i, toX(i * gap, p));
+}
+function ridge(p, base, amp, seed, fill, step = 8) {
+  g.beginPath(); g.moveTo(0, VH);
+  for (let x = 0; x <= VW + step; x += step) g.lineTo(x, base - roll(x + cam * p - VW / 2, seed) * amp);
+  g.lineTo(VW + step, VH); g.closePath(); g.fillStyle = fill; g.fill();
+}
+function sky(n) {
+  const q = g.createLinearGradient(0, 0, 0, 370), late = clamp(n * 2.2, 0, 1);
+  q.addColorStop(0, rgb([38, 48, 92], [9, 16, 38], late));
+  q.addColorStop(.6, rgb([104, 88, 132], [21, 35, 68], late));
+  q.addColorStop(1, rgb([226, 150, 128], [44, 64, 102], late));
+  box(0, 0, VW, VH, q);
+  for (let i = 0; i < 130; i++) {
+    const a = clamp(late * 1.5 - .25 - hash(i, 3) * .5, 0, 1) * (.55 + .45 * Math.sin(clock * (.4 + hash(i, 4)) + i));
+    if (a > .02) box(hash(i, 1) * VW, hash(i, 2) * 290, 1.5, 1.5, `rgba(228,236,255,${a})`);
+  }
+  const mx = VW * mix(.86, .2, n), my = mix(190, 82, Math.sin(clamp(n * 1.3, 0, 1) * Math.PI / 2));
+  glow(mx, my, 130, .22 * late + .05, "205,220,255");
+  g.save(); g.translate(mx, my); g.rotate(-.5); // a crescent, so the sky shows through the dark side
+  g.beginPath(); g.arc(0, 0, 17, Math.PI * .5, Math.PI * 1.5); g.bezierCurveTo(-13, -11, -13, 11, 0, 17); g.closePath();
+  g.fillStyle = rgb([246, 214, 196], [236, 240, 250], late); g.fill(); g.restore();
+}
+function mountains(n) {
+  const p = .035, late = clamp(n * 2, 0, 1), step = 14;
+  const top = x => 318 - Math.abs(Math.sin(x * .0061 + 1)) * 92 - Math.abs(Math.sin(x * .0173)) * 34 - Math.abs(Math.sin(x * .047 + 2)) * 11;
+  const start = Math.floor((cam * p - VW / 2) / step) * step;
+  const ps = []; for (let wx = start; wx < start + VW + step * 3; wx += step) ps.push([toX(wx, p), top(wx)]);
+  poly([[-20, VH], ...ps, [VW + 40, VH]], rgb([222, 184, 194], [118, 140, 182], late)); // snow, then rock below the snow line
+  const rock = ps.map(([x, y], i) => [x, Math.max(y, 240 + ((i + start / step) & 1 ? 12 : -7) + (y - 200) * .3)]);
+  poly([[-20, VH], ...rock, [VW + 40, VH]], rgb([142, 118, 158], [50, 70, 110], late));
+}
+function spruce(x, y, h, dark, snow) {
+  for (let k = 0; k < 3; k++) {
+    const t = y - h + k * h * .25, b = t + h * .48, w = h * (.13 + k * .075);
+    poly([[x, t], [x + w, b], [x - w, b]], dark);
+    if (snow) poly([[x, t], [x + w * .55, t + h * .26], [x - w * .1, t + h * .2], [x - w * .75, t + h * .36]], snow);
+  }
+}
+function woods(n) {
+  const late = clamp(n * 2, 0, 1);
+  ridge(.09, 338, 22, 1.7, rgb([96, 86, 128], [35, 52, 86], late));
+  eachSlot(.09, 9, 20, (i, x) => { if (roll(i * 9, 8) > -.12) spruce(x, 342 - roll(i * 9, 1.7) * 22, 16 + hash(i, 5) * 15, rgb([72, 66, 106], [25, 39, 68], late)); });
+  ridge(.19, 372, 20, 4.2, rgb([148, 134, 168], [62, 84, 124], late));
+  eachSlot(.19, 58, 10, (i, x) => { // lights too far away to look into
+    if (hash(i, 11) > .55 + n * .2) { const y = 376 - roll(i * 58, 4.2) * 20; glow(x, y, 9, .35); box(x - 1, y - 1.5, 2.4, 3, "#ffd28c"); }
+  });
+}
+
+/* ---------- Houses ---------- */
+const P = .34, GAP = 128;
+const groundY = wx => 428 - roll(wx, 6.4) * 16;
+function village(n) {
+  const late = clamp(n * 2, 0, 1), wall = rgb([86, 66, 92], [33, 41, 66], late), roofSnow = rgb([214, 194, 212], [134, 156, 194], late);
+  lights = [];
+  ridge(P, 428, 16, 6.4, rgb([190, 172, 198], [94, 118, 160], late));
+  eachSlot(P, GAP, 160, (i, x0) => {
+    const c = i * GAP / P, close = clamp(1 - nearStop(c) / 2600, 0, 1);
+    if (c < -2600 || c > END + 2600) return;
+    if (hash(i, 20) > .3 + close * .68) {
+      for (let k = 0; k < 3; k++) if (hash(i * 7 + k, 21) > .4) { const ox = (hash(i * 7 + k, 22) - .5) * 90; spruce(x0 + ox, groundY(i * GAP + ox) + 5, 44 + hash(i * 7 + k, 23) * 36, rgb([58, 54, 88], [21, 34, 58], late), rgb([206, 190, 212], [116, 138, 178], late, .6)); }
+      return;
+    }
+    const jitter = (hash(i, 24) - .5) * 26, x = x0 + jitter, y = groundY(i * GAP + jitter) + 6;
+    const w = 72 + hash(i, 25) * 42, rows = hash(i, 26) > .45 ? 2 : 1, h = 22 + rows * 23, rh = 28 + hash(i, 27) * 18, cols = w > 94 ? 3 : 2;
+    const church = Math.round(Math.round(c / LEG) * LEG * P / GAP) + 2 === i;
+    if (church) {
+      const tx = x + w / 2 + 12;
+      box(tx - 13, y - 122, 26, 122, wall); poly([[tx - 17, y - 120], [tx, y - 192], [tx + 17, y - 120]], roofSnow);
+      disc(tx, y - 104, 7, "#ffd995"); g.strokeStyle = "#50331f"; g.lineWidth = 1.2; g.beginPath(); g.moveTo(tx, y - 109); g.lineTo(tx, y - 104); g.lineTo(tx + 3.5, y - 102); g.stroke();
+    }
+    if (hash(i, 28) > .35) { // chimney and smoke
+      const sx = x + w * .22; box(sx - 4, y - h - rh - 3, 9, rh * .8, wall); box(sx - 5, y - h - rh - 5, 11, 3, roofSnow);
+      for (let k = 0; k < 5; k++) { const a = (clock * .22 + k / 5 + hash(i, 29)) % 1; disc(sx + a * 26 - speed * .05 * a, y - h - rh - 6 - a * 44, 3 + a * 8, `rgba(205,212,232,${.17 * (1 - a)})`); }
+    }
+    box(x - w / 2, y - h, w, h, wall);
+    box(x - w / 2, y - 7, w, 7, "rgba(10,14,30,.25)");
+    poly([[x - w / 2 - 10, y - h + 3], [x - w * .1, y - h - rh], [x + w * .1, y - h - rh], [x + w / 2 + 10, y - h + 3]], roofSnow);
+    box(x - w / 2 - 10, y - h + 2, w + 20, 3, "rgba(20,24,48,.45)");
+    for (let r = 0; r < rows; r++) for (let k = 0; k < cols; k++) {
+      const wx = x - w / 2 + w * (k + .5) / cols, wy = y - h + 9 + r * 22, id = i * 8 + r * 3 + k;
+      const lit = hash(id, 31) < mix(.72, .4, n);
+      if (!lit) { box(wx - 5, wy, 10, 12, "rgba(12,18,38,.75)"); continue; }
+      glow(wx, wy + 6, 24, told[id] !== undefined ? .5 : .3);
+      box(wx - 5.5, wy - .5, 11, 13, hash(id, 32) > .5 ? "#ffc873" : "#ffb55c");
+      box(wx - .6, wy, 1.2, 12, "rgba(90,45,20,.7)"); box(wx - 5, wy + 5, 10, 1, "rgba(90,45,20,.7)");
+      if (r === rows - 1) poly([[wx - 6, y], [wx + 6, y], [wx + 15, y + 15], [wx - 15, y + 15]], "rgba(255,196,110,.16)");
+      lights.push({ id, x: wx, y: wy + 6 });
+    }
+  });
+}
+
+/* ---------- Close to the track ---------- */
+function person(x, base, h, fill, arm) {
+  const r = h * .125, s = base - h + r * 2;
+  g.fillStyle = fill; g.beginPath(); g.arc(x, base - h + r, r, 0, 7); g.fill();
+  g.beginPath(); g.moveTo(x - h * .17, base); g.quadraticCurveTo(x - h * .21, s + h * .1, x - h * .06, s + h * .01);
+  g.lineTo(x + h * .06, s + h * .01); g.quadraticCurveTo(x + h * .21, s + h * .1, x + h * .17, base); g.closePath(); g.fill();
+  if (arm) { g.strokeStyle = fill; g.lineWidth = h * .075; g.lineCap = "round"; g.beginPath(); g.moveTo(x + arm[0] * h * .1, s + h * .13); g.lineTo(x + arm[0] * h, base - h + arm[1] * h); g.stroke(); }
+}
+function field(n) {
+  const late = clamp(n * 2, 0, 1), p = .68;
+  ridge(p, 492, 12, 9.1, rgb([206, 190, 210], [122, 146, 188], late));
+  eachSlot(p, 47, 10, (i, x) => { if (nearStop(i * 47 / p) > 1100 && clearOf(i * 47 / p, 1150) && hash(Math.floor(i / 14), 40) > .45) box(x, 484 - roll(i * 47, 9.1) * 12, 2.5, 17, "rgba(40,40,66,.75)"); });
+  eachSlot(p, 210, 90, (i, x) => {
+    if (nearStop(i * 210 / p) < 1300 || !clearOf(i * 210 / p, 1150) || hash(i, 41) > .4) return;
+    spruce(x, 512 - roll(i * 210, 9.1) * 12, 120 + hash(i, 42) * 85, rgb([44, 42, 72], [15, 25, 46], late), rgb([222, 206, 222], [134, 156, 196], late, .75));
+  });
+  lake(n); deer(n);
+  const q = g.createLinearGradient(0, 530, 0, VH);
+  q.addColorStop(0, rgb([206, 190, 210], [122, 146, 188], late, 0)); q.addColorStop(1, rgb([120, 108, 142], [48, 66, 104], late));
+  box(0, 530, VW, 90, q);
+  for (let x = -40; x < VW; x += 210) // our own windows, lighting the snow beside the track
+    poly([[x + 40, 552], [x + 146, 552], [x + 176, VH], [x + 14, VH]], "rgba(255,200,120,.13)");
+}
+function station(k) {
+  const x = toX(k * LEG, 1); if (x < -1100 || x > VW + 1100) return;
+  const last = k === STOPS.length - 1, dark = "#20263f";
+  box(x - 760, 548, 1520, 80, "#59658a"); box(x - 760, 544, 1520, 9, "#ccd6ea"); box(x - 760, 566, 1520, 3, "#e3e6ee");
+  [-560, -270, 270, 560].forEach(o => {
+    box(x + o - 2, 402, 4, 144, dark); box(x + o - 15, 400, 30, 4, dark); disc(x + o, 408, 5, "#ffe2ab"); glow(x + o, 410, 95, .34);
+    poly([[x + o - 8, 410], [x + o + 8, 410], [x + o + 66, 546], [x + o - 66, 546]], "rgba(255,214,140,.07)");
+  });
+  g.font = "600 21px Helvetica Neue, Helvetica, Arial, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+  const name = STOPS[k], tw = g.measureText(name).width + 44;
+  box(x - tw / 2 + 12, 494, 4, 52, dark); box(x + tw / 2 - 16, 494, 4, 52, dark);
+  box(x - tw / 2, 464, tw, 34, "#24488f"); box(x - tw / 2, 460, tw, 5, "#dfe6f3"); g.fillStyle = "#fff"; g.fillText(name, x, 483);
+  for (let i = 0; i < 4; i++) if (!last && hash(k * 9 + i, 50) > .4) {
+    const o = (hash(k * 9 + i, 51) - .5) * 720, px = x + o + (o < 0 ? -130 : 130); // never in front of the sign
+     person(px, 546, 50 + hash(k * 9 + i, 52) * 12, "#181d33");
+    if (hash(k * 9 + i, 53) > .5) { box(px + 13, 530, 16, 16, "#7b3037"); box(px + 20, 530, 2.5, 16, "#e4c27c"); }
+  }
+  if (last) person(x + 140, 546, 62, "#181d33", [.36, -.02 + Math.sin(clock * 5) * .07]);
+}
+/* ---------- One thing on each stretch ---------- */
+const ahead = id => { const s = SIGHTS.find(s => s.id === id); return cam - s.cam; }; // below 0 = still to come
+const clearOf = (c, room) => SIGHTS.every(s => s.id !== "lake" && s.id !== "deer" || Math.abs(c - s.cam) > room);
+function lake(n) {
+  const p = .68, x = toX(SIGHTS[0].cam * p, p), late = clamp(n * 2, 0, 1); if (Math.abs(x - VW / 2) > VW / 2 + 620) return;
+  const ice = (rx, ry, fill) => { g.beginPath(); g.ellipse(x, 517, rx, ry, 0, 0, 7); g.fillStyle = fill; g.fill(); };
+  ice(588, 34, rgb([232, 218, 232], [176, 196, 230], late)); ice(574, 28, rgb([122, 112, 160], [58, 82, 132], late));
+  g.save(); g.beginPath(); g.ellipse(x, 517, 574, 28, 0, 0, 7); g.clip();
+  const mx = VW * mix(.86, .2, n); for (let i = 0; i < 7; i++) box(mx - 24 + Math.sin(clock * .7 + i * 2) * 5 + i, 493 + i * 7.4, 48 - i * 3, 2, "rgba(250,226,214,.4)");
+  g.strokeStyle = "rgba(232,236,250,.3)"; g.lineWidth = 1.2; for (let i = 0; i < 4; i++) { g.beginPath(); g.ellipse(x - 280 + i * 170, 514 + i % 2 * 6, 74 - i * 9, 8, 0, .3 + i, 4.6 + i); g.stroke(); }
+  g.restore();
+  for (let i = 0; i < 4; i++) { // skaters
+    const a = clock * (.32 + i * .05) + i * 1.7, sx = x - 280 + i * 175 + Math.cos(a) * 95, sy = 518 + Math.sin(a) * 11, lean = -Math.sin(a) * .2;
+    g.save(); g.translate(sx, sy); g.rotate(lean); person(0, 0, 25 + i % 3 * 4, "#1d2140", [Math.sin(a) > 0 ? -.4 : .4, .42]); if (i === 2) person(11, 0, 19, "#1d2140"); g.restore();
+  }
+}
+function deer(n) {
+  const p = .68, s = SIGHTS[1], ink = rgb([44, 40, 66], [17, 25, 47], clamp(n * 2, 0, 1));
+  [[-130, 1, 0, 1], [-52, .94, 1, -1], [34, 1.12, 2, 1], [120, .7, 0, 1]].forEach(([o, k, head, dir], i) => {
+    const x = toX(s.cam * p + o, p); if (x < -80 || x > VW + 80) return;
+    const up = head === 2 || (head === 1 && Math.sin(clock * .5) > .2); // the third one looks at the train
+    g.save(); g.translate(x, 517 + (i % 2) * 7); g.scale(k * dir, k); g.fillStyle = g.strokeStyle = ink; g.lineCap = "round";
+    g.lineWidth = 3; [[-15, 1], [-11, -1], [13, 1], [17, -1]].forEach(([lx, q]) => { g.beginPath(); g.moveTo(lx, -22); g.lineTo(lx + q, 0); g.stroke(); });
+    g.beginPath(); g.ellipse(1, -29, 22, 10, -.05, 0, 7); g.fill(); poly([[-24, -36], [-17, -37], [-20, -27]], "#d9dfee");
+    const hx = up ? 30 : 36, hy = up ? -57 : -10; g.lineWidth = 8; g.beginPath(); g.moveTo(17, -32); g.lineTo(hx - 3, hy + (up ? 5 : -5)); g.stroke();
+    g.beginPath(); g.ellipse(hx + 2, hy, 8, 4.6, up ? .15 : 1, 0, 7); g.fill(); poly([[hx - 6, hy - 2], [hx - 13, hy - 9], [hx - 3, hy - 6]], ink);
+    if (head === 2) { g.lineWidth = 1.8; [-1, 1].forEach(q => { g.beginPath(); g.moveTo(hx - 2, hy - 4); g.quadraticCurveTo(hx - 2 + q * 11, hy - 11, hx - 2 + q * 8, hy - 25); g.moveTo(hx - 2 + q * 8, hy - 13); g.lineTo(hx - 2 + q * 15, hy - 20); g.stroke(); }); disc(hx + 4, hy - 1, 1.1, "#ffd995"); }
+    g.restore();
+  });
+}
+function fox(n) {
+  const t = (ahead("fox") + 1300) / 2600; if (t <= 0 || t >= 1) return;
+  const ease = v => v * v * (3 - 2 * v), x = VW * (t < .28 ? mix(-.12, .52, ease(t / .28)) : t < .74 ? .52 + Math.sin((t - .28) * 14) * .07 : mix(.505, 1.15, ease((t - .74) / .26)));
+  const f = cam * .028, hop = Math.abs(Math.sin(f)) * 9, y = 541 - hop, red = "#b4532f";
+  for (let i = 1; i < 7; i++) disc(x - 34 - i * 21, 545 + (i % 2) * 3, 2, "rgba(40,54,92,.5)");
+  g.save(); g.translate(x, y); g.rotate(Math.cos(f) * .09); g.lineCap = "round"; g.strokeStyle = "#3a2030"; g.lineWidth = 3.6;
+  [[-15, 0], [-10, .7], [13, 2.6], [18, 3.2]].forEach(([lx, o]) => { g.beginPath(); g.moveTo(lx, -10); g.lineTo(lx + Math.sin(f * 2 + o) * 12, 5 + hop * .25); g.stroke(); });
+  g.fillStyle = red; g.beginPath(); g.ellipse(0, -14, 23, 8.5, 0, 0, 7); g.fill();
+  g.beginPath(); g.moveTo(-18, -17); g.quadraticCurveTo(-40, -32 - hop, -62, -17 - hop * .4); g.quadraticCurveTo(-42, -6, -18, -12); g.fill(); disc(-58, -17 - hop * .4, 5, "#f3ead9");
+  poly([[14, -20], [24, -30], [44, -19], [26, -11]], red); poly([[22, -28], [21, -40], [29, -29]], red); poly([[28, -13], [45, -19], [31, -20]], "#f3ead9"); disc(45, -19, 1.8, "#241420"); disc(31, -22, 1.3, "#241420");
+  g.restore();
+}
+function shootingStar() {
+  const t = (ahead("star") + 120) / 330; if (t <= 0 || t >= 1) return;
+  const x = VW * mix(.34, .74, t), y = mix(50, 168, t * t * .5 + t * .5), a = Math.sin(t * Math.PI), len = 130 * a;
+  const q = g.createLinearGradient(x, y, x - len, y - len * .3); q.addColorStop(0, `rgba(255,250,232,${a})`); q.addColorStop(1, "rgba(255,250,232,0)");
+  g.strokeStyle = q; g.lineWidth = 2.6; g.beginPath(); g.moveTo(x, y); g.lineTo(x - len, y - len * .3); g.stroke(); glow(x, y, 24, .7 * a, "255,250,232");
+}
+function otherTrain() {
+  const len = 2900, x0 = VW / 2 - ahead("train") * 3.4 - len / 2; if (x0 > VW + 60 || x0 < -len - 60) return;
+  const y = 412;
+  for (let c = 0; c < 4; c++) {
+    const x = x0 + c * 725; if (x > VW + 20 || x < -740) continue;
+    g.fillStyle = "#6f2a30"; g.beginPath(); g.roundRect(x, y, 712, 148, 12); g.fill(); box(x, y + 98, 712, 7, "#e2c27f"); box(x + 6, y - 2, 700, 5, "#dfe7f5"); box(x + 700, y + 20, 26, 118, "#14182b"); box(x + 40, y + 148, 632, 14, "#14182b");
+    for (let i = 0; i < 9; i++) {
+      const wx = x + 26 + i * 75, h = hash(c * 20 + i, 80); g.fillStyle = "#ffd58f"; g.beginPath(); g.roundRect(wx, y + 24, 58, 56, 6); g.fill();
+      if (h > .32) { g.save(); g.beginPath(); g.rect(wx, y + 24, 58, 56); g.clip(); person(wx + 18 + h * 18, y + 92, 58, "#5a2a17"); if (h > .78) person(wx + 14, y + 94, 48, "#87431f"); g.restore(); }
+    }
+  }
+  box(0, 560, VW, 60, "rgba(255,205,130,.12)");
+  lights = lights.filter(l => l.x < x0 || l.x > x0 + len);
+}
+function traveller(x, y) { // whoever is riding: a coat, a scarf, a woollen hat
+  const at = (fill, draw) => { g.fillStyle = fill; g.beginPath(); draw(); g.closePath(); g.fill(); };
+  at("rgba(112,124,164,.5)", () => { g.moveTo(x - 132, 640); g.bezierCurveTo(x - 132, 470, x - 104, 432, x - 34, 412); g.lineTo(x + 34, 412); g.bezierCurveTo(x + 104, 432, x + 132, 470, x + 132, 640); });
+  at("rgba(236,186,148,.55)", () => g.ellipse(x, y + 92, 45, 58, 0, 0, 7));
+  at("rgba(178,66,56,.62)", () => { g.moveTo(x - 47, y + 82); g.bezierCurveTo(x - 54, y + 4, x + 54, y + 4, x + 47, y + 82); g.quadraticCurveTo(x, y + 64, x - 47, y + 82); });
+  at("rgba(238,222,200,.6)", () => g.roundRect(x - 52, y + 66, 104, 19, 9)); disc(x, y + 14, 15, "rgba(238,222,200,.6)");
+  at("rgba(224,178,96,.6)", () => { g.moveTo(x - 52, 396); g.quadraticCurveTo(x, 428, x + 52, 396); g.lineTo(x + 60, 432); g.quadraticCurveTo(x, 470, x - 60, 432); });
+  at("rgba(224,178,96,.6)", () => { g.moveTo(x + 18, 444); g.lineTo(x + 50, 438); g.lineTo(x + 58, 548); g.lineTo(x + 26, 552); });
+}
+function tunnel() {
+  const half = 1000, p = 1.5, c = SIGHTS[2].cam * p, x0 = toX(c - half * p, p), x1 = toX(c + half * p, p); if (x0 > VW || x1 < 0) return;
+  const l = Math.max(-30, x0), e = Math.min(VW + 30, x1), dark = clamp((e - l) / VW, 0, 1);
+  box(l, 0, e - l, VH, "#0c0d16");
+  [x0, x1].forEach((x, k) => { if (x > -60 && x < VW + 60) for (let i = 0; i < 9; i++) box(x - (k ? 0 : 34), i * 70 + 3, 34, 64, i % 2 ? "#4c5268" : "#5b617a"); });
+  g.save(); g.beginPath(); g.rect(l, 0, e - l, VH); g.clip();
+  eachSlot(p, 520, 60, (i, x) => { glow(x, 190, 120, .3); box(x - 13 - speed * .1, 186, 26 + speed * .2, 7, "#ffdf9f"); });
+  g.globalAlpha = dark; // what is left is a reflection of our own compartment
+  const cx = VW * .5; glow(cx, 150, 430, .34, "255,196,120"); box(cx - 330, 92, 660, 5, "rgba(208,167,98,.5)"); box(cx - 250, 58, 96, 34, "rgba(150,84,60,.42)"); box(cx + 90, 66, 130, 26, "rgba(96,104,140,.4)");
+  g.fillStyle = "rgba(128,48,44,.5)"; [cx - 128, cx + 150].forEach(x => { g.beginPath(); g.roundRect(x - 120, 268, 240, 400, 34); g.fill(); });
+  traveller(cx - 128, 250 + Math.sin(clock) * 1.5);
+  glow(cx - 128, 590 - Math.sin(clock) * 3, 120, .1, "220,230,250"); g.restore();
+  lights = lights.filter(li => li.x < x0 || li.x > x1);
+}
+let noticed = -1;
+function notice() { // a line about each sight, unless someone is busy reading
+  const i = SIGHTS.findIndex(s => cam > s.cam - 520 && cam < s.cam + 500);
+  if (i === noticed || (i >= 0 && clock < quietUntil)) return;
+  noticed = i; if (i < 0 || !riding) return;
+  peek = null; say(() => SIGHTS[i][lang]);
+  if (SIGHTS[i].id === "train") whoosh();
+}
+const flakes = Array.from({ length: 170 }, (_, i) => ({ x: hash(i, 60), y: hash(i, 61), z: .35 + hash(i, 62) * .9 }));
+function snow(dt) {
+  const amount = .35 + .65 * Math.abs(Math.sin(cam / LEG * 1.4 + .7));
+  g.lineCap = "round";
+  flakes.forEach((f, i) => {
+    if (dt) { f.x -= (speed * 1.5 * f.z + Math.sin(clock + i) * 7) * dt / VW; f.y += (24 + 30 * f.z) * dt / VH; f.x -= Math.floor(f.x); f.y -= Math.floor(f.y); }
+    if (i > flakes.length * amount) return;
+    g.strokeStyle = `rgba(240,244,255,${.25 + f.z * .4})`; g.lineWidth = 1.1 + f.z * 1.5;
+    g.beginPath(); g.moveTo(f.x * VW, f.y * VH); g.lineTo(f.x * VW + speed * .055 * f.z + .1, f.y * VH - speed * .008); g.stroke();
+  });
+}
+function masts() {
+  const p = 1.7, gap = 980, w = 12 + speed * .035;
+  eachSlot(p, gap, gap, (i, x) => {
+    if (nearStop(i * gap / p) < 560) return;
+    box(x - w / 2, 0, w, VH, `rgba(12,15,30,${.9 - speed * .0014})`);
+  });
+}
+
+/* ---------- Looking in ---------- */
+const INK = "#5a2a17", INK2 = "#87431f";
+const table = (x, w, y) => { box(x, y, w, 4, INK); box(x + 5, y, 3, 112 - y, INK); box(x + w - 8, y, 3, 112 - y, INK); };
+const lampShade = x => { box(x - .7, 0, 1.4, 20, INK2); poly([[x - 6, 19], [x + 6, 19], [x + 14, 30], [x - 14, 30]], INK2); glow(x, 32, 55, .55, "255,244,200"); };
+const steam = (x, y) => { for (let k = 0; k < 3; k++) { const a = (clock * .5 + k / 3) % 1; disc(x + Math.sin(a * 5 + k) * 4, y - a * 30, 2 + a * 4, `rgba(255,250,235,${.5 * (1 - a)})`); } };
+const sway = (s = 1, o = 0) => Math.sin(clock * 1.4 * s + o);
+const ROOMS = {
+  cook() { lampShade(98); person(62, 112, 74, INK, [.36, .42 + sway() * .02]); box(84, 80, 58, 32, INK2); box(92, 66, 30, 14, INK); box(88, 65, 38, 2.5, INK); steam(107, 62); },
+  two() { lampShade(75); person(34 + sway(.5), 112, 66, INK, [.3, .46]); person(116 - sway(.5, 1), 112, 62, INK, [-.3, .47]); table(44, 62, 80); box(68, 70, 5, 10, INK); box(80, 74, 7, 6, INK); },
+  party() { lampShade(75); [18, 44, 70, 98, 126].forEach((x, i) => person(x, 104, 56 + hash(i, 70) * 15 + sway(1, i * 2) * 1.2, i % 2 ? INK : INK2)); box(6, 84, 138, 5, INK); box(6, 89, 138, 23, "#fbe7c4"); [30, 58, 84, 112].forEach(x => box(x, 76, 5, 8, INK)); },
+  child() { lampShade(110); person(98, 112, 78, INK2, [-.28, .4]); person(56, 112, 42 + Math.abs(sway(2)) * 2, INK, [.34, .16 + sway(2) * .05]); box(18, 98, 18, 14, INK2); box(25, 98, 3, 14, "#ffe6b0"); },
+  tree() { const x = 92; poly([[x, 14], [x + 20, 48], [x - 18, 48]], "#4d3a1c"); poly([[x + 1, 34], [x + 29, 74], [x - 27, 74]], "#4d3a1c"); poly([[x + 2, 58], [x + 37, 102], [x - 34, 102]], "#4d3a1c"); box(x - 3, 102, 7, 10, INK);
+    for (let i = 0; i < 15; i++) { const v = hash(i, 71), y = 34 + v * 62; disc(x + (hash(i, 72) - .5) * (y - 14) * .66, y, 2, `rgba(255,${i % 3 ? 240 : 130},${i % 3 ? 190 : 90},${.6 + .4 * sway(1.6, i * 2)})`); }
+    disc(x, 13, 4, "#fff2c0"); glow(x, 13, 22, .7, "255,250,210"); person(34, 112, 70, INK, [.36, .12]); },
+  cat() { const x = 74; g.strokeStyle = INK; g.lineWidth = 6; g.lineCap = "round"; g.beginPath(); g.moveTo(x + 20, 104); g.quadraticCurveTo(x + 46, 106, x + 42 + sway() * 7, 84); g.stroke();
+    g.fillStyle = INK; g.beginPath(); g.ellipse(x, 88, 21, 26, 0, 0, 7); g.fill(); disc(x - 3, 56, 15, INK); poly([[x - 17, 52], [x - 15, 33], [x - 4, 44]], INK); poly([[x + 11, 52], [x + 9, 33], [x - 2, 44]], INK);
+    if (Math.sin(clock * .9) > -.95) { disc(x - 9, 55, 2, "#ffe7a3"); disc(x + 3, 55, 2, "#ffe7a3"); } },
+  read() { glow(40, 40, 60, .6, "255,246,205"); box(38, 40, 3, 72, INK2); poly([[30, 26], [49, 26], [57, 43], [22, 43]], INK2); person(92, 104, 60, INK, [-.26, .5]); g.fillStyle = INK2; g.beginPath(); g.roundRect(94, 62, 32, 50, 9); g.fill(); box(74, 92, 50, 20, INK2); poly([[66, 66], [77, 71], [77, 82], [66, 77]], "#fff3d6"); poly([[88, 66], [77, 71], [77, 82], [88, 77]], "#fbe3b8"); },
+  work() { glow(104, 52, 50, .8, "255,248,214"); person(56, 112, 72, INK, [.34, .47 + sway(2.4) * .025]); table(66, 72, 82); g.strokeStyle = INK; g.lineWidth = 2.5; g.beginPath(); g.moveTo(126, 82); g.lineTo(130, 58); g.lineTo(114, 46); g.stroke(); poly([[118, 40], [108, 45], [101, 56], [116, 54]], INK); box(88, 72, 20, 10, INK2); },
+  piano() { lampShade(48); box(92, 52, 46, 60, INK2); box(80, 78, 16, 5, "#fff0cf"); box(80, 83, 16, 5, INK); person(56 + sway(.8) * 1.6, 102, 62, INK, [.36, .45 + sway(3) * .03]); box(42, 94, 28, 4, INK); box(46, 98, 3, 14, INK); box(63, 98, 3, 14, INK); poly([[98, 40], [116, 40], [114, 53], [100, 53]], "#fff3d8"); },
+  dance() { lampShade(75); const a = sway(1.1) * .1; g.save(); g.translate(75, 112); g.rotate(a); person(-13, 0, 74, INK, [.38, .22]); person(15, 0, 68, INK2, [-.3, .34]); g.restore(); },
+  tv() { box(44, 24, 62, 38, INK); box(47, 27, 56, 32, `rgba(${190 + sway(3) * 20 | 0},215,235,1)`); glow(75, 44, 70, .5, "190,215,240"); [40, 66, 80, 106].forEach((x, i) => disc(x, 84 + (i % 2) * 6, 9, INK)); g.fillStyle = INK2; g.beginPath(); g.roundRect(20, 90, 110, 26, 10); g.fill(); },
+  sleep() { glow(24, 58, 48, .7, "255,246,205"); poly([[17, 48], [31, 48], [37, 62], [11, 62]], INK2); box(23, 62, 3, 18, INK2); box(12, 80, 26, 32, INK2); disc(58, 80, 9, INK); box(44, 88, 100, 24, INK); g.fillStyle = "#f3d3a0"; g.beginPath(); g.moveTo(64, 92); g.quadraticCurveTo(92, 66 - sway(.8) * 2, 144, 84); g.lineTo(144, 104); g.lineTo(64, 104); g.fill(); box(140, 62, 5, 50, INK); poly([[74, 80], [85, 74 - sway(.8) * 1.5], [96, 78]], "#fff8e6"); },
+  empty() { lampShade(75); box(96, 78, 30, 4, INK); box(97, 82, 3, 30, INK); box(122, 46, 4, 66, INK); box(24, 38, 34, 74, INK2); disc(52, 78, 2, "#ffe7a3"); g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.moveTo(66, 46); g.lineTo(76, 46); g.stroke(); poly([[70, 46], [81, 94], [64, 94]], INK); }
+};
+function drawPeek() {
+  if (!peek) return;
+  const at = lights.find(l => l.id === peek.id);
+  if (!at || at.x < 4 || at.x > VW - 4) { peek = null; return; }
+  peek.t = Math.min(1, peek.t + .07);
+  const s = (1 - Math.pow(1 - peek.t, 3)) * 1.18, w = 150 * s, h = 120 * s;
+  const x = clamp(at.x - w / 2, 14, Math.max(14, VW - w - 14)), y = clamp(at.y - 100 - h, 20, 400);
+  g.strokeStyle = "rgba(255,205,130,.75)"; g.lineWidth = 1.5; g.beginPath(); g.moveTo(at.x, at.y - 8); g.lineTo(clamp(at.x, x + 12, x + w - 12), y + h); g.stroke();
+  g.beginPath(); g.arc(at.x, at.y, 12, 0, 7); g.stroke();
+  glow(x + w / 2, y + h / 2, 170 * s, .3);
+  g.save(); g.translate(x, y); g.scale(s, s);
+  g.fillStyle = "#3a231b"; g.beginPath(); g.roundRect(-7, -7, 164, 134, 5); g.fill();
+  g.save(); g.beginPath(); g.rect(0, 0, 150, 120); g.clip();
+  const q = g.createLinearGradient(0, 0, 0, 120); q.addColorStop(0, "#ffdb92"); q.addColorStop(1, "#f7a94e"); box(0, 0, 150, 120, q);
+  box(0, 112, 150, 8, "#b9672d");
+  ROOMS[STORIES[told[peek.id]].scene]();
+  poly([[0, 0], [24, 0], [11, 50], [15, 120], [0, 120]], "rgba(160,58,44,.82)"); poly([[150, 0], [126, 0], [139, 50], [135, 120], [150, 120]], "rgba(160,58,44,.82)");
+  g.restore();
+  box(-11, 122, 172, 8, "#3a231b"); g.fillStyle = "#e6edf9"; g.beginPath(); g.ellipse(75, 122, 84, 4.5, 0, 3.14, 6.29); g.fill();
+  g.restore();
+}
+function pickStory() {
+  const late = night() > .46, open = STORIES.filter(s => !seen.includes(s.id) && (s.when === "a" || s.when === (late ? "l" : "e")) && (!s.after || STORIES.some(o => o.key === s.after && seen.includes(o.id))));
+  const next = open.filter(s => s.after);
+  if (next.length && seen.length % 3 === 0) return next[0];
+  if (!open.length) return STORIES[seen.length ? seen.shift() : 0];
+  return open[Math.floor(Math.random() * open.length)];
+}
+function lookIn(light) {
+  if (told[light.id] === undefined) { const s = pickStory(); told[light.id] = s.id; seen.push(s.id); }
+  peek = { id: light.id, t: still ? 1 : 0 };
+  const s = STORIES[told[light.id]]; quietUntil = clock + 7;
+  say(() => s[lang], true);
+}
+/* say() keeps the function, so switching language can say the same thing again. */
+function say(fn, story) { said = fn; isStory = !!story; const w = $("words"); w.textContent = fn(); w.classList.toggle("story", isStory); }
+
+/* ---------- Riding ---------- */
+function advance(dt) {
+  if (!riding || arrived) { speed = Math.max(0, speed - 90 * dt); cam = Math.min(cam + speed * dt, stop * LEG > cam ? stop * LEG : cam); return; }
+  if (dwell > 0) {
+    dwell -= dt; speed = 0;
+    if (dwell <= 0) { if (stop === STOPS.length - 1) finish(); else stop++; }
+    return;
+  }
+  const left = stop * LEG - cam;
+  if (left < 1.2) { cam = stop * LEG; speed = 0; dwell = stop === STOPS.length - 1 ? 2.5 : DWELL; return; }
+  const before = left > 1100;
+  speed = Math.min(speed + 26 * dt, TOP_SPEED, Math.sqrt(2 * BRAKE * left) + 1);
+  const old = cam; cam = Math.min(cam + speed * dt, stop * LEG);
+  if (before && stop * LEG - cam <= 1100) chime();
+  if (Math.floor(old / 520) !== Math.floor(cam / 520)) clack();
+}
+function finish() {
+  arrived = true; peek = null;
+  const n = Object.keys(told).length;
+  say(() => T().end(n));
+}
+function goTo(k) {
+  cam = k * LEG; speed = 0; stop = k; dwell = DWELL; arrived = false; peek = null;
+  if (k === STOPS.length - 1) finish(); else say(() => k === 0 ? T().hello : T().stop(STOPS[k]));
+  board(true);
+}
+let shown = "";
+function board(force) {
+  const m = 17 * 60 + 12 + Math.round(night() * 396), time = `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
+  const here = nearStop(cam) < 2, at = Math.round(cam / LEG);
+  const text = `${here ? T().at : T().next} ${STOPS[here ? at : Math.ceil(cam / LEG)]}`;
+  $("line").style.setProperty("--p", night());
+  if (time + text === shown && !force) return;
+  shown = time + text;
+  $("status").innerHTML = `<b>${time}</b>&ensp;${text}`;
+  [...$("line").children].forEach((li, k) => { li.className = here && k === at ? "here" : k * LEG < cam ? "past" : ""; });
+  $("ride").textContent = arrived ? T().again : riding ? T().pause : T().go;
+}
+
+/* ---------- Sound, made on the spot ---------- */
+let ear = null;
+function openEar() {
+  const ac = new (window.AudioContext || window.webkitAudioContext)(), buf = ac.createBuffer(1, ac.sampleRate * 3, ac.sampleRate), d = buf.getChannelData(0);
+  let b = 0; for (let i = 0; i < d.length; i++) { b = (b + .02 * (Math.random() * 2 - 1)) / 1.02; d[i] = b * 3.5; }
+  const out = ac.createGain(); out.gain.value = .5; out.connect(ac.destination);
+  const src = ac.createBufferSource(), low = ac.createBiquadFilter(), hum = ac.createGain();
+  src.buffer = buf; src.loop = true; low.type = "lowpass"; low.frequency.value = 260; hum.gain.value = 0;
+  src.connect(low).connect(hum).connect(out); src.start();
+  return { ac, buf, out, hum, low, on: true };
+}
+function clack() {
+  if (!ear?.on) return;
+  [0, .13].forEach((t, i) => {
+    const s = ear.ac.createBufferSource(), f = ear.ac.createBiquadFilter(), v = ear.ac.createGain(), at = ear.ac.currentTime + t;
+    s.buffer = ear.buf; f.type = "bandpass"; f.frequency.value = i ? 210 : 270; f.Q.value = 1.4;
+    v.gain.setValueAtTime(1.1, at); v.gain.exponentialRampToValueAtTime(.001, at + .16);
+    s.connect(f).connect(v).connect(ear.out); s.start(at, Math.random() * 2, .2);
+  });
+}
+function whoosh() {
+  if (!ear?.on) return;
+  const s = ear.ac.createBufferSource(), f = ear.ac.createBiquadFilter(), v = ear.ac.createGain(), at = ear.ac.currentTime + .6;
+  s.buffer = ear.buf; f.type = "bandpass"; f.frequency.setValueAtTime(620, at); f.frequency.linearRampToValueAtTime(330, at + 4.6); f.Q.value = .6;
+  v.gain.setValueAtTime(.001, at); v.gain.exponentialRampToValueAtTime(1.1, at + .5); v.gain.setValueAtTime(1.1, at + 3.4); v.gain.exponentialRampToValueAtTime(.001, at + 4.8);
+  s.loop = true; s.connect(f).connect(v).connect(ear.out); s.start(at); s.stop(at + 5);
+}
+function chime() {
+  if (!ear?.on) return;
+  [587.3, 493.9, 392].forEach((hz, i) => {
+    const o = ear.ac.createOscillator(), v = ear.ac.createGain(), at = ear.ac.currentTime + i * .42;
+    o.frequency.value = hz; v.gain.setValueAtTime(0, at); v.gain.linearRampToValueAtTime(.11, at + .02); v.gain.exponentialRampToValueAtTime(.001, at + 1.5);
+    o.connect(v).connect(ear.out); o.start(at); o.stop(at + 1.6);
+  });
+}
+
+/* ---------- Frame ---------- */
+function resize() {
+  const r = canvas.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1);
+  W = r.width; H = r.height; U = H / VH; VW = W / U;
+  canvas.width = Math.round(W * d); canvas.height = Math.round(H * d); g.setTransform(U * d, 0, 0, U * d, 0, 0);
+}
+function draw(dt) {
+  const n = night();
+  sky(n); shootingStar(); mountains(n); woods(n); village(n); field(n);
+  for (let k = Math.max(0, Math.floor(cam / LEG)); k <= Math.min(STOPS.length - 1, Math.ceil(cam / LEG)); k++) station(k);
+  fox(n); otherTrain(); snow(dt); masts(); tunnel();
+  const q = g.createRadialGradient(VW / 2, 290, VH * .45, VW / 2, 290, Math.max(VW, VH) * .72);
+  q.addColorStop(0, "rgba(8,8,20,0)"); q.addColorStop(1, "rgba(8,8,20,.5)"); box(0, 0, VW, VH, q);
+  poly([[VW * .1, 0], [VW * .17, 0], [VW * .02, VH], [-VW * .05, VH]], "rgba(255,235,205,.035)");
+  poly([[VW * .19, 0], [VW * .205, 0], [VW * .055, VH], [VW * .04, VH]], "rgba(255,235,205,.03)");
+  if (!seen.length && lights.length) { // point out the first light until someone looks in
+    const l = lights.reduce((a, b) => Math.abs(b.x - VW * .5) < Math.abs(a.x - VW * .5) ? b : a), a = still ? .3 : clock * .6 % 1;
+    g.strokeStyle = `rgba(255,222,160,${1 - a})`; g.lineWidth = 2; g.beginPath(); g.arc(l.x, l.y, 10 + a * 16, 0, 7); g.stroke();
+  }
+  drawPeek();
+  if (mistLeft > 0) {
+    mistLeft -= dt; g.globalAlpha = clamp(mistLeft / 14, 0, 1); g.drawImage(mist, 0, 0, VW, VH); g.globalAlpha = 1;
+    if (mistLeft <= 0) { canvas.style.touchAction = ""; canvas.style.cursor = ""; }
+  }
+}
+let last = 0;
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000 || 0); last = now;
+  if (!still || riding) clock += dt;
+  advance(dt); notice(); draw(still && !riding ? 0 : dt); board();
+  if (ear?.on) { ear.hum.gain.setTargetAtTime(.1 + speed / TOP_SPEED * .75, ear.ac.currentTime, .3); ear.low.frequency.setTargetAtTime(120 + speed * .9, ear.ac.currentTime, .3); }
+  requestAnimationFrame(frame);
+}
+
+/* ---------- Hands ---------- */
+STOPS.forEach((name, k) => {
+  const li = document.createElement("li"), b = document.createElement("button");
+  b.type = "button"; b.id = "stop-" + k; b.innerHTML = `<span>${name}</span>`; 
+  b.onclick = () => goTo(k); li.append(b); $("line").append(li);
+});
+canvas.addEventListener("click", e => {
+  if (drew) { drew = false; return; } // that was a drawing, not a tap
+  const r = canvas.getBoundingClientRect(), x = (e.clientX - r.left) / U, y = (e.clientY - r.top) / U, reach = Math.max(20, 26 / U);
+  const hit = lights.map(l => [Math.hypot(l.x - x, l.y - y), l]).filter(([d]) => d < reach).sort((a, b) => a[0] - b[0])[0];
+  if (hit) lookIn(hit[1]); else peek = null;
+});
+$("look").onclick = () => {
+  const inView = lights.filter(l => l.x > VW * .1 && l.x < VW * .92), fresh = inView.filter(l => told[l.id] === undefined), from = fresh.length ? fresh : inView;
+  if (from.length) lookIn(from.reduce((a, b) => Math.abs(b.x - VW * .6) < Math.abs(a.x - VW * .6) ? b : a));
+  else say(() => T().none);
+};
+$("ride").onclick = () => {
+  if (arrived) { seen = []; told = {}; riding = true; goTo(0); return; }
+  riding = !riding; board(true);
+};
+$("sound").onclick = async () => {
+  try {
+    if (!ear) ear = openEar(); else { ear.on = !ear.on; }
+    await (ear.on ? ear.ac.resume() : ear.ac.suspend());
+    $("sound").textContent = ear.on ? T().off : T().on;
+  } catch { ear = null; $("sound").textContent = T().mute; }
+};
+function translate() {
+  document.documentElement.lang = lang; document.title = T().title;
+  $("look").textContent = T().look; $("breathe").textContent = T().breathe; $("sound").textContent = ear?.on ? T().off : T().on;
+  $("lang").textContent = T().other; $("lang").lang = lang === "en" ? "de" : "en";
+  STOPS.forEach((name, k) => $("stop-" + k).setAttribute("aria-label", `${T().jump} ${name}`));
+  say(said, isStory); board(true);
+}
+$("lang").onclick = () => { lang = lang === "en" ? "de" : "en"; try { localStorage.setItem("night-train-lang", lang); } catch {} translate(); };
+
+/* Mist on the glass: a second picture that is drawn over the view and rubbed out with a finger. */
+const mist = document.createElement("canvas"), m = mist.getContext("2d");
+let mistLeft = 0, finger = null;
+$("breathe").onclick = () => {
+  mist.width = Math.round(W); mist.height = Math.round(H);
+  const r = Math.min(W * .46, H * .62);
+  for (let i = 0; i < 16; i++) {
+    const x = W / 2 + (Math.random() - .5) * r * .9, y = H * .5 + (Math.random() - .5) * r * .5, q = m.createRadialGradient(x, y, 0, x, y, r * .75);
+    q.addColorStop(0, "rgba(206,218,236,.17)"); q.addColorStop(.7, "rgba(206,218,236,.1)"); q.addColorStop(1, "rgba(206,218,236,0)");
+    m.fillStyle = q; m.fillRect(0, 0, W, H);
+  }
+  mistLeft = 45; peek = null; quietUntil = clock + 9; canvas.style.touchAction = "none"; canvas.style.cursor = "crosshair"; say(() => T().fog);
+};
+const spot = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+canvas.addEventListener("pointerdown", e => { if (mistLeft > 0) { finger = { at: spot(e), moved: 0 }; try { canvas.setPointerCapture(e.pointerId); } catch {} } });
+canvas.addEventListener("pointermove", e => {
+  if (!finger) return;
+  const to = spot(e); finger.moved += Math.hypot(to[0] - finger.at[0], to[1] - finger.at[1]);
+  m.globalCompositeOperation = "destination-out"; m.lineCap = m.lineJoin = "round"; m.lineWidth = clamp(H * .035, 11, 20); m.strokeStyle = "rgba(0,0,0,.9)";
+  m.beginPath(); m.moveTo(...finger.at); m.lineTo(...to); m.stroke(); m.globalCompositeOperation = "source-over";
+  finger.at = to; if (finger.moved > 6) mistLeft = Math.max(mistLeft, 25);
+});
+let drew = false;
+["pointerup", "pointercancel"].forEach(t => canvas.addEventListener(t, () => { drew = !!finger && finger.moved > 6; finger = null; }));
+
+new ResizeObserver(resize).observe(canvas);
+window.claude?.hot?.snapshot(() => ({ cam, stop, seen, told, arrived }));
+function start(d) {
+  if (d && typeof d.cam === "number") { cam = d.cam; stop = d.stop; seen = d.seen || []; told = d.told || {}; if (cam % LEG) dwell = 0; if (d.arrived) finish(); }
+  resize(); translate(); requestAnimationFrame(frame);
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+</script>
+</body>
+</html>
